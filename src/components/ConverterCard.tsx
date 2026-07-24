@@ -25,66 +25,64 @@ export default function ConverterCard() {
   });
 
   const triggerDownload = async (format: string, url: string) => {
-    const downloadUrl = `/api/download?url=${encodeURIComponent(url)}&format=${format}`;
     try {
-      const res = await fetch(downloadUrl);
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        throw new Error(errorData.error || 'Failed to download file');
-      }
-      
-      const resContentType = res.headers.get("content-type");
-      if (resContentType && resContentType.includes("application/json")) {
-        const data = await res.json();
-        if (data.isAsync && data.progressUrl) {
-          return new Promise<void>((resolve, reject) => {
-            let attempts = 0;
-            const poll = setInterval(async () => {
-              try {
-                if (attempts > 120) {
-                  clearInterval(poll);
-                  reject(new Error("Download timeout"));
-                  return;
-                }
-                const progressRes = await fetch(data.progressUrl);
-                const progressData = await progressRes.json();
-                
-                if (progressData.success === 1 && progressData.download_url) {
-                  clearInterval(poll);
-                  // Trigger download directly
-                  const a = document.createElement('a');
-                  a.href = progressData.download_url;
-                  a.target = '_blank';
-                  document.body.appendChild(a);
-                  a.click();
-                  document.body.removeChild(a);
-                  resolve();
-                } else if (progressData.progress) {
-                  // Update progress visually (0 to 1000 => 0 to 100)
-                  let pct = parseInt(progressData.progress) / 10;
-                  if (pct > 99) pct = 99; // Wait for success=1 to hit 100
-                  setState(s => ({ ...s, progress: pct }));
-                }
-                attempts++;
-              } catch (err) {
-                 console.error("Polling error", err);
+      if (url.includes("youtube.com") || url.includes("youtu.be")) {
+        const loaderFormat = format === "mp3" ? "mp3" : "1080";
+        const apiUrl = `https://loader.to/ajax/download.php?format=${loaderFormat}&url=${encodeURIComponent(url)}`;
+        
+        const initRes = await fetch(apiUrl);
+        if (!initRes.ok) throw new Error("Failed to initialize download");
+        const initData = await initRes.json();
+        
+        if (!initData.success) throw new Error("API returned failure");
+        
+        const progressUrl = initData.progress_url || `https://lto2.affadaffa.com/api/progress?id=${initData.id}`;
+        
+        return new Promise<void>((resolve, reject) => {
+          let attempts = 0;
+          const poll = setInterval(async () => {
+            try {
+              if (attempts > 120) {
+                clearInterval(poll);
+                reject(new Error("Download timeout"));
+                return;
               }
-            }, 2000);
-          });
-        }
+              const progressRes = await fetch(progressUrl);
+              const progressData = await progressRes.json();
+              
+              if (progressData.success === 1 && progressData.download_url) {
+                clearInterval(poll);
+                // Trigger download directly
+                const a = document.createElement('a');
+                a.href = progressData.download_url;
+                a.target = '_blank';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                resolve();
+              } else if (progressData.progress) {
+                // Update progress visually (0 to 1000 => 0 to 100)
+                let pct = parseInt(progressData.progress) / 10;
+                if (pct > 99) pct = 99; // Wait for success=1 to hit 100
+                setState(s => ({ ...s, progress: pct }));
+              }
+              attempts++;
+            } catch (err) {
+               console.error("Polling error", err);
+            }
+          }, 2000);
+        });
+      } else {
+        // Fallback for direct stream (simulated, as client-side downloading direct cross-origin files without proxy will fail CORS)
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `streamvault_${format === 'mp4' ? 'video' : 'audio'}.${format}`;
+        a.target = '_blank';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        return true;
       }
-      
-      // Fallback for direct stream
-      const blob = await res.blob();
-      const objectUrl = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = objectUrl;
-      a.download = `streamvault_${format === 'mp4' ? 'video' : 'audio'}.${format}`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.URL.revokeObjectURL(objectUrl);
-      return true;
     } catch (err: any) {
       throw err;
     }
@@ -95,24 +93,33 @@ export default function ConverterCard() {
     setState(s => ({ ...s, status: 'fetching', progress: 0, error: undefined }));
     
     try {
-      // Fetch real metadata
-      const res = await fetch(`/api/metadata?url=${encodeURIComponent(state.url)}`);
-      if (!res.ok) {
-         const errorData = await res.json().catch(() => ({}));
-         throw new Error(errorData.error || 'Failed to fetch metadata or unsupported URL.');
+      let metadata = {
+        title: "Direct Media File",
+        duration: "Unknown",
+        thumbnail: "https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=800&q=80",
+        size: "Unknown"
+      };
+
+      if (state.url.includes("youtube.com") || state.url.includes("youtu.be")) {
+        const apiUrl = `https://loader.to/ajax/download.php?format=1080&url=${encodeURIComponent(state.url)}`;
+        const initRes = await fetch(apiUrl);
+        if (!initRes.ok) {
+           throw new Error('Failed to fetch metadata or unsupported URL.');
+        }
+        const initData = await initRes.json();
+        metadata = {
+          title: initData.title || "YouTube Video",
+          duration: "Unknown",
+          thumbnail: initData.info?.image || "https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=800&q=80",
+          size: "Varies depending on quality",
+        };
       }
-      const data = await res.json();
       
       setState(s => ({ 
         ...s, 
         status: 'converting', 
         progress: 10,
-        metadata: {
-          title: data.title,
-          duration: data.duration,
-          thumbnail: data.thumbnail,
-          size: data.size
-        }
+        metadata
       }));
       
       let interval: any = null;
