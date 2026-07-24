@@ -1,0 +1,6 @@
+{
+  "name": "StreamVault",
+  "description": "High-speed URL to MP3/MP4 conversion engine with cloud storage integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
